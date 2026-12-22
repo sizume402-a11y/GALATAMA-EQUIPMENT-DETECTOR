@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "purpose": "proposed GALATAMA equipment overlay payload; not yet sent by the diagnostic script",
+  "player": {
+    "userId": 0,
+    "username": "",
+    "displayName": ""
+  },
+  "equipment": {
+    "rod": {
+      "name": null,
+      "image": null,
+      "visibility": "unknown"
+    },
+    "ability": {
+      "name": null,
+      "image": null,
+      "visibility": "unknown"
+    },
+    "pet": {
+      "name": null,
+      "image": null,
+      "visibility": "unknown"
+    }
+  },
+  "capturedAt": null
+}
