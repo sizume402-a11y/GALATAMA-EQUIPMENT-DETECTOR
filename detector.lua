@@ -76,19 +76,41 @@ if not statusLabel then
     return
 end
 
-local function readVisibleTools(character)
-    local found = {}
-    if not character then return found end
+local function readVisibleEquipment(character)
+    local tools, nameMatches = {}, {}
+    if not character then return tools, nameMatches end
+
     local ok, descendants = pcall(function()
         return character:GetDescendants()
     end)
-    if not ok then return found end
+    if not ok then return tools, nameMatches end
+
+    -- Cari Tool berdasarkan ClassName DAN nama objek yang terlihat.
+    -- Ini tetap terbatas pada karakter yang direplikasi ke client.
+    local keywords = {
+        "rod", "fishing", "pet", "ability", "reel", "bait",
+        "spear", "staff", "wand", "equipment", "tool"
+    }
+
     for _, obj in ipairs(descendants) do
         if obj:IsA("Tool") then
-            table.insert(found, obj.Name)
+            table.insert(tools, obj.Name)
+        end
+
+        local lowerName = string.lower(obj.Name)
+        local matched = false
+        for _, keyword in ipairs(keywords) do
+            if string.find(lowerName, keyword, 1, true) then
+                matched = true
+                break
+            end
+        end
+
+        if matched and not obj:IsA("Tool") then
+            table.insert(nameMatches, obj.Name .. " [" .. obj.ClassName .. "]")
         end
     end
-    return found
+    return tools, nameMatches
 end
 
 local function scan()
@@ -96,10 +118,13 @@ local function scan()
     local lines = {}
     local totalTools = 0
     for _, player in ipairs(list) do
-        local tools = readVisibleTools(player.Character)
+        local tools, nameMatches = readVisibleEquipment(player.Character)
         totalTools = totalTools + #tools
         local display = player.DisplayName
-        local toolText = (#tools > 0) and table.concat(tools, ", ") or "tidak ada Tool terlihat"
+        local toolText = (#tools > 0) and table.concat(tools, ", ") or "Tool tidak terlihat"
+        if #nameMatches > 0 then
+            toolText = toolText .. " | Nama cocok: " .. table.concat(nameMatches, ", ")
+        end
         table.insert(lines, display .. " (@" .. player.Name .. "): " .. toolText)
     end
     local header = "STATUS: AKTIF\nPemain terlihat: " .. #list .. " | Tool terlihat: " .. totalTools
@@ -111,7 +136,8 @@ local function scan()
             userId = player.UserId,
             username = player.Name,
             displayName = player.DisplayName,
-            visibleTools = readVisibleTools(player.Character)
+            visibleTools = select(1, readVisibleEquipment(player.Character)),
+            visibleNameMatches = select(2, readVisibleEquipment(player.Character))
         })
     end
     local ok, json = pcall(function() return HttpService:JSONEncode(payload) end)
