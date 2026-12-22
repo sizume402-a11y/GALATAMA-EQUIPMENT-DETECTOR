@@ -1,86 +1,132 @@
--- GALATAMA Equipment Detector — client-visible diagnostic only
--- Scans replicated character descendants; does not access private server data.
--- Output is intended for executor console/log review.
-
+-- GALATAMA Equipment Detector — visible client diagnostic
+-- Reads only objects replicated and visible to this client.
 local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local LocalPlayer = Players.LocalPlayer
 local PREFIX = "[GALATAMA-EQUIPMENT]"
-local SCAN_INTERVAL = 8
-local running = true
+local INTERVAL = 5
 
-local function safeGetAttributes(instance)
-    local ok, attrs = pcall(function() return instance:GetAttributes() end)
-    if not ok or type(attrs) ~= "table" then return {} end
-    local clean = {}
-    for key, value in pairs(attrs) do
-        local kind = typeof(value)
-        if kind == "string" or kind == "number" or kind == "boolean" then
-            clean[tostring(key)] = value
-        end
-    end
-    return clean
+local function log(message)
+    print(PREFIX .. " " .. tostring(message))
 end
 
-local function getVisibleTools(character)
-    local tools = {}
-    if not character then return tools end
-    local ok, descendants = pcall(function() return character:GetDescendants() end)
-    if not ok then return tools end
-    for _, instance in ipairs(descendants) do
-        if instance:IsA("Tool") then
-            table.insert(tools, {
-                name = instance.Name,
-                class = instance.ClassName,
-                attributes = safeGetAttributes(instance),
-                parent = instance.Parent and instance.Parent.Name or ""
-            })
-        end
+local function makeGui()
+    local playerGui = LocalPlayer:WaitForChild("PlayerGui", 10)
+    if not playerGui then
+        warn(PREFIX .. " PlayerGui tidak ditemukan.")
+        return nil
     end
-    return tools
+    local old = playerGui:FindFirstChild("GalatamaEquipmentDiagnostic")
+    if old then old:Destroy() end
+
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "GalatamaEquipmentDiagnostic"
+    gui.ResetOnSpawn = false
+    gui.DisplayOrder = 9999
+    gui.Parent = playerGui
+
+    local panel = Instance.new("Frame")
+    panel.Size = UDim2.fromOffset(390, 150)
+    panel.Position = UDim2.new(0, 18, 0, 100)
+    panel.BackgroundColor3 = Color3.fromRGB(15, 20, 30)
+    panel.BackgroundTransparency = 0.08
+    panel.BorderSizePixel = 0
+    panel.Parent = gui
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 10)
+    corner.Parent = panel
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(40, 190, 160)
+    stroke.Thickness = 1.5
+    stroke.Parent = panel
+
+    local title = Instance.new("TextLabel")
+    title.BackgroundTransparency = 1
+    title.Position = UDim2.fromOffset(14, 10)
+    title.Size = UDim2.new(1, -28, 0, 25)
+    title.Font = Enum.Font.GothamBold
+    title.Text = "GALATAMA • EQUIPMENT DIAGNOSTIC"
+    title.TextColor3 = Color3.fromRGB(80, 230, 190)
+    title.TextSize = 14
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = panel
+
+    local body = Instance.new("TextLabel")
+    body.Name = "Status"
+    body.BackgroundTransparency = 1
+    body.Position = UDim2.fromOffset(14, 42)
+    body.Size = UDim2.new(1, -28, 1, -52)
+    body.Font = Enum.Font.Code
+    body.Text = "Memulai pemeriksaan..."
+    body.TextColor3 = Color3.fromRGB(235, 240, 245)
+    body.TextSize = 12
+    body.TextWrapped = true
+    body.TextXAlignment = Enum.TextXAlignment.Left
+    body.TextYAlignment = Enum.TextYAlignment.Top
+    body.Parent = panel
+
+    return body
 end
 
-local function scanPlayer(player)
-    local character = player.Character
-    return {
-        userId = player.UserId,
-        username = player.Name,
-        displayName = player.DisplayName,
-        characterPresent = character ~= nil,
-        visibleTools = getVisibleTools(character),
-        characterAttributes = character and safeGetAttributes(character) or {}
-    }
+local statusLabel = makeGui()
+if not statusLabel then
+    log("GAGAL: GUI diagnostik tidak dapat dibuat.")
+    return
 end
 
-local function emitSnapshot()
-    local snapshot = { timestamp = os.time(), players = {} }
-    for _, player in ipairs(Players:GetPlayers()) do
-        table.insert(snapshot.players, scanPlayer(player))
-    end
-    local ok, encoded = pcall(function()
-        return game:GetService("HttpService"):JSONEncode(snapshot)
+local function readVisibleTools(character)
+    local found = {}
+    if not character then return found end
+    local ok, descendants = pcall(function()
+        return character:GetDescendants()
     end)
-    if ok then
-        print(PREFIX .. " SNAPSHOT " .. encoded)
-    else
-        warn(PREFIX .. " Gagal membuat JSON diagnostik.")
+    if not ok then return found end
+    for _, obj in ipairs(descendants) do
+        if obj:IsA("Tool") then
+            table.insert(found, obj.Name)
+        end
     end
+    return found
 end
 
-print(PREFIX .. " mulai. Hanya memeriksa objek yang terlihat oleh client.")
-print(PREFIX .. " Pemantauan pemain aktif; interval " .. tostring(SCAN_INTERVAL) .. " detik.")
-task.spawn(function()
-    while running do
-        emitSnapshot()
-        task.wait(SCAN_INTERVAL)
+local function scan()
+    local list = Players:GetPlayers()
+    local lines = {}
+    local totalTools = 0
+    for _, player in ipairs(list) do
+        local tools = readVisibleTools(player.Character)
+        totalTools = totalTools + #tools
+        local display = player.DisplayName
+        local toolText = (#tools > 0) and table.concat(tools, ", ") or "tidak ada Tool terlihat"
+        table.insert(lines, display .. " (@" .. player.Name .. "): " .. toolText)
     end
-end)
+    local header = "STATUS: AKTIF\nPemain terlihat: " .. #list .. " | Tool terlihat: " .. totalTools
+    statusLabel.Text = header .. "\n\n" .. table.concat(lines, "\n")
+    log(header)
+    local payload = { timestamp = os.time(), players = {} }
+    for _, player in ipairs(list) do
+        table.insert(payload.players, {
+            userId = player.UserId,
+            username = player.Name,
+            displayName = player.DisplayName,
+            visibleTools = readVisibleTools(player.Character)
+        })
+    end
+    local ok, json = pcall(function() return HttpService:JSONEncode(payload) end)
+    if ok then log("DATA " .. json) end
+end
 
--- Hentikan dengan menjalankan: getgenv().GALATAMA_EQUIPMENT_STOP = true
+log("Script berhasil dijalankan; panel diagnostik dibuat.")
+scan()
 task.spawn(function()
-    while running do
-        task.wait(1)
-        if getgenv and getgenv().GALATAMA_EQUIPMENT_STOP == true then
-            running = false
-            print(PREFIX .. " dihentikan.")
+    while statusLabel and statusLabel.Parent do
+        task.wait(INTERVAL)
+        local ok, err = pcall(scan)
+        if not ok then
+            statusLabel.Text = "STATUS: ERROR\n" .. tostring(err)
+            warn(PREFIX .. " " .. tostring(err))
         end
     end
 end)
