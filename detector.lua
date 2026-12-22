@@ -113,17 +113,73 @@ local function readVisibleEquipment(character)
     return tools, nameMatches
 end
 
+
+-- Additional replicated-data diagnostics:
+-- Inspect player/character attributes and ValueBase objects with equipment-like names.
+local function collectReplicatedMetadata(player)
+    local results = {}
+    local keywords = {"rod", "fishing", "pet", "ability", "equip", "bait", "reel", "tool", "item"}
+    local function relevant(name)
+        local n = string.lower(tostring(name))
+        for _, keyword in ipairs(keywords) do
+            if string.find(n, keyword, 1, true) then return true end
+        end
+        return false
+    end
+    local function add(text)
+        if #results < 18 then table.insert(results, text) end
+    end
+    local function inspect(instance, label)
+        if not instance then return end
+        local ok, attrs = pcall(function() return instance:GetAttributes() end)
+        if ok then
+            for name, value in pairs(attrs) do
+                if relevant(name) then
+                    add(label .. " attribute " .. name .. "=" .. tostring(value))
+                end
+            end
+        end
+        local okChildren, descendants = pcall(function() return instance:GetDescendants() end)
+        if okChildren then
+            for _, obj in ipairs(descendants) do
+                if relevant(obj.Name) then
+                    local detail = label .. " " .. obj:GetFullName() .. " [" .. obj.ClassName .. "]"
+                    if obj:IsA("ValueBase") then
+                        pcall(function() detail = detail .. "=" .. tostring(obj.Value) end)
+                    end
+                    add(detail)
+                end
+                local attrOk, childAttrs = pcall(function() return obj:GetAttributes() end)
+                if attrOk then
+                    for name, value in pairs(childAttrs) do
+                        if relevant(name) then
+                            add(label .. " " .. obj:GetFullName() .. " attribute " .. name .. "=" .. tostring(value))
+                        end
+                    end
+                end
+            end
+        end
+    end
+    inspect(player, "PLAYER")
+    inspect(player.Character, "CHARACTER")
+    return results
+end
+
 local function scan()
     local list = Players:GetPlayers()
     local lines = {}
     local totalTools = 0
     for _, player in ipairs(list) do
         local tools, nameMatches = readVisibleEquipment(player.Character)
+        local metadata = collectReplicatedMetadata(player)
         totalTools = totalTools + #tools
         local display = player.DisplayName
         local toolText = (#tools > 0) and table.concat(tools, ", ") or "Tool tidak terlihat"
         if #nameMatches > 0 then
             toolText = toolText .. " | Nama cocok: " .. table.concat(nameMatches, ", ")
+        end
+        if #metadata > 0 then
+            toolText = toolText .. " | DATA: " .. table.concat(metadata, " ; ")
         end
         table.insert(lines, display .. " (@" .. player.Name .. "): " .. toolText)
     end
@@ -137,7 +193,8 @@ local function scan()
             username = player.Name,
             displayName = player.DisplayName,
             visibleTools = select(1, readVisibleEquipment(player.Character)),
-            visibleNameMatches = select(2, readVisibleEquipment(player.Character))
+            visibleNameMatches = select(2, readVisibleEquipment(player.Character)),
+            replicatedMetadata = collectReplicatedMetadata(player)
         })
     end
     local ok, json = pcall(function() return HttpService:JSONEncode(payload) end)
